@@ -22,12 +22,32 @@ $.markerboxPanel =
             alert("There seems to be no active sequence in your project.\nWithout an active sequence there's nothing I can do.", "ERROR", true);
             return "error";
         }
-        var timecodeFormat = parseFloat(app.project.activeSequence.videoDisplayFormat);
-        if (timecodeFormat < 100 || timecodeFormat > 201) {
-            alert("Your active sequence seems to have an unsupported timecode format (" + timecodeFormat + ").\nMarkers cannot be imported.", "ERROR", true);
-            return "error";
+        var sequence = app.project.activeSequence;
+        var timecodeFormat = Number(sequence.videoDisplayFormat);
+        if (is_frame_timecode_format(timecodeFormat)) return timecodeFormat;
+
+        // The timeline display can report an undocumented value (such as 998).
+        // Try the sequence settings, then use its actual frame duration.
+        try {
+            timecodeFormat = Number(sequence.getSettings().videoDisplayFormat);
+            if (is_frame_timecode_format(timecodeFormat)) return timecodeFormat;
+        } catch (e) {
+            // Continue using the sequence timebase if settings are unavailable.
         }
-        return timecodeFormat;
+
+        var formatsByTimebase = {
+            "10584000000": 100, // 24 fps
+            "10160640000": 101, // 25 fps
+            "8475667200": "102/103", // 29.97 fps, drop or non-drop
+            "8467200000": 104, // 30 fps
+            "5080320000": 105, // 50 fps
+            "4237833600": "106/107", // 59.94 fps, drop or non-drop
+            "4233600000": 108, // 60 fps
+            "10594584000": 110, // 23.976 fps
+            "5292000000": 113 // 48 fps
+        };
+        // Imports expressed in seconds do not need a supported frame rate.
+        return formatsByTimebase[String(sequence.timebase)] || "unknown";
     },
 
     // get_sequence_timecode_format: function () {
@@ -170,6 +190,10 @@ $.markerboxPanel =
     }
 };
 
+
+function is_frame_timecode_format(format) {
+    return (format >= 100 && format <= 108) || format == 110 || format == 113;
+}
 
 
 

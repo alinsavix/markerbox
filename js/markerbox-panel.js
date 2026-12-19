@@ -768,6 +768,7 @@ function import_dropzone(csvString)
 	// The first value could just be a zero. Higher values give us more to analyze. So let's take the last value of the first array.
 	// It would be better to repeat this with every single value. Maybe in the future?
 	var timeArrCol = timeStr.split(":");
+	var timeArrCode = timeStr.split(/[:;]/);
 	var timeArrDot = timeStr.split(".");
 	var timeHasDot = false;
 
@@ -778,7 +779,7 @@ function import_dropzone(csvString)
 	else if(timeArrDot.length == 3 && timeArrDot[0].length <= 2 && timeArrDot[1].length == 2 && timeArrDot[2].length == 2 && parseInt(timeArrDot[0]) < 25 && parseInt(timeArrDot[1]) < 60 && parseInt(timeArrDot[2]) < 60) timeHasDot = true; // hh.mm.ss
 	else if(timeArrDot.length == 2 && timeArrDot[0].length <= 2 && timeArrDot[1].length == 2 && parseInt(timeArrDot[0]) < 300 && parseInt(timeArrDot[1]) < 60) timeHasDot = true;	// mm.ss
 	else if(timeStr.indexOf(":") == -1 && timeStr.indexOf(";") == -1 && timeArrDot.length <= 2) tcFormat = "seconds";
-	else if(timeArrCol.length == 4 && timeArrCol[1].length == 2 && timeArrCol[2].length >= 2 && timeArrCol[2].length <= 3) {} // timecode
+	else if(timeArrCode.length == 4 && timeArrCode[1].length == 2 && timeArrCode[2].length >= 2 && timeArrCode[2].length <= 3) {} // timecode
 	else throw { type: "badcsv", message:"Sorry, I cannot identify the values in the first column as any time or timecode. Please check."};
 
 	if(timeHasDot)
@@ -806,8 +807,7 @@ function import_dropzone(csvString)
 			else if(timeHasDot && tempStr.split(".").length == 3) structure[colToCheck] = "time";
 			else if(tcFormat == "time" && tempStr.split(":").length == 2) structure[colToCheck] = "time";
 			else if(timeHasDot && tempStr.split(".").length == 2) structure[colToCheck] = "time";
-			else if(tempStr.split(":").length == 4) structure[colToCheck] = tcFormat;
-			else if(tempStr.split(";").length == 4) structure[colToCheck] = tcFormat;
+			else if(tempStr.split(/[:;]/).length == 4) structure[colToCheck] = tcFormat;
 			else if(tempStr.indexOf(":") == -1 && tempStr.indexOf(";") == -1)
 				{
 				// Could these be seconds?
@@ -852,8 +852,8 @@ function import_dropzone(csvString)
 	// For timecode_to_seconds() to work we must make sure the first array item of the second column includes the delimiter
 	if(csvArray.length > 1 && structure[1] == activeSequenceTimecodeFormat)
 		{
-		if(csvArray[0][0].indexOf(":") > -1 && csvArray[1][0].trim() == "") csvArray[1][0] = ":";
-		else if(csvArray[0][0].indexOf(";") > -1 && csvArray[1][0].trim() == "") csvArray[1][0] = ";";
+		if(csvArray[0][0].indexOf(";") > -1 && csvArray[1][0].trim() == "") csvArray[1][0] = ";";
+		else if(csvArray[0][0].indexOf(":") > -1 && csvArray[1][0].trim() == "") csvArray[1][0] = ":";
 		}
 
 	// Delete all empty columns or meaningsless columns
@@ -1262,6 +1262,13 @@ function timecode_to_seconds(tcArray, tcFormat)
 	if(tcArray[0].indexOf(";") > -1) delimiter = ";";
 	else if(tcArray[0].indexOf(":") > -1) delimiter = ":";
 
+	// When Premiere supplies only a frame rate, the source timecode indicates
+	// whether it is drop-frame. A display format is unnecessary for this.
+	if(tcFormat == "102/103") tcFormat = delimiter == ";" ? 102 : 103;
+	else if(tcFormat == "106/107") tcFormat = delimiter == ";" ? 106 : 107;
+	else if(tcFormat == "unknown")
+		throw { type: "timecode", message: "Cannot convert frame timecodes because the sequence frame rate is unsupported. Use times in seconds instead." };
+
 	// Special strings and empty strings
 	if(tcArray[0] == ":") tcArray[0] = "";
 	if(tcArray[0] == ";") tcArray[0] = "";
@@ -1270,7 +1277,7 @@ function timecode_to_seconds(tcArray, tcFormat)
 		{
 		for(i=0; i<tcArray.length; i++)
 			{
-			tcFragments = tcArray[i].split(delimiter);
+			tcFragments = tcArray[i].split(delimiter == ";" ? /[:;]/ : ":");
 			if(tcFragments.length < 4) throw { type: "timecode", message: "Unknown timecode format." };
 			else if(tcFragments[3].length == 1) throw { type: "timecode", message: "Sorry, the timecode format of the CSV file is currently not supported (probably 10fps or less)." };
 			else if(tcFragments[3].length == 5) throw { type: "timecode", message: "Sorry, timecode with audio samples is currently not supported. Use milliseconds instead." };
@@ -1309,7 +1316,7 @@ function timecode_to_seconds(tcArray, tcFormat)
 		seconds = 0;
 		if(String(tcArray[i]).trim() != "")
 			{
-			tcFragments = tcArray[i].split(delimiter);
+			tcFragments = tcArray[i].split(delimiter == ";" ? /[:;]/ : ":");
 			// hours
 			seconds += parseInt(tcFragments[0]) * 3600 * nondropFactor;
 			// minutes
@@ -1352,7 +1359,7 @@ function timecode_to_seconds(tcArray, tcFormat)
 				framesDropped = minutes * 4;
 				framesNotDropped = Math.floor(minutes/10) * 4;
 				frameCorrection = framesDropped - framesNotDropped;
-				timeCorrection = frameCorrection * nondropFactor / 30;
+				timeCorrection = frameCorrection * nondropFactor / 60;
 				seconds -= timeCorrection;
 				}
 			}
@@ -1571,6 +1578,7 @@ function clean_dropzone_input(dropStr)
 
 	// With the tab being the most likely delimiter, it will be chosen if there is only a single tab in the string
 	var dlmtr = "";
+	dropzoneDelimiter = "\t";
 	if(dropStr.indexOf("\t") > -1)
 		{
 		dlmtr = "\t";
@@ -1589,7 +1597,7 @@ function clean_dropzone_input(dropStr)
 		}
 
 	// No tabs? Is this from a CSV file? Only accept ; as delimiter if all rows have the same count
-	if(dlmtr == "")
+	if(dlmtr == "" && !/(^|\n)\s*\d+[:;]\d{2}[:;]\d{2};\d{2}(?!\d)/.test(dropStr))
 		{
 		dlmtr = ";";
 		compResult = dropArray[0].replace(/".*"/g, "").split(";").length;
